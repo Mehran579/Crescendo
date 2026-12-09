@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: audio ball we ball
+  m_Shader: {fileID: 4800000, guid: 6f7672ed41e05e14a887db7c58690592, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AudioLevel: 0
+    - _BaseEmission: 0.25
+    - _Bass: 0
+    - _BassBulge: 0.45
+    - _BassDisplacement: 0.35
+    - _DistortionFrequency: 10
+    - _DistortionSpeed: 2
+    - _DistortionStrength: 0.04
+    - _EmissionIntensity: 1.5
+    - _Metallic: 0
+    - _MidEmission: 8
+    - _MidWaves: 0.16
+    - _Mids: 0
+    - _NoiseScale: 3
+    - _NoiseSpeed: 0.8
+    - _OverallDisplacement: 0.1
+    - _OverallPulse: 0.08
+    - _Smoothness: 0.65
+    - _Treble: 0
+    - _TrebleDetail: 0.08
+    - _WaveFrequency: 7
+    m_Colors:
+    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _EmissionColor: {r: 0, g: 1, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

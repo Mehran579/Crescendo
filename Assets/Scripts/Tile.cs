@@ -1,79 +1,90 @@
+using System.Collections;
 using UnityEngine;
 
-public enum TileState { Blue, Red, Green, Purple }
+public enum TileState { Blue, Yellow, Red, Green, Purple }
 
 public class Tile : MonoBehaviour
 {
     [Header("Tile Colors")]
-    public Color blueColor = Color.blue;
-    public Color redColor = Color.red;
+    public Color blueColor = new Color(0.15f, 0.35f, 1f);
+    public Color yellowColor = new Color(1f, 0.85f, 0.1f);
+    public Color redColor = new Color(1f, 0.1f, 0.1f);
     public Color greenColor = Color.green;
     public Color purpleColor = new Color(0.6f, 0.2f, 0.9f);
 
-    [Header("Glow")]
-    public float normalGlow = 2f;
-    public float steppedGlow = 5f;   // glow while a player stands on the tile
+    // The state that counts for gameplay. It switches only when the colour fade has finished.
+    public TileState State { get; private set; } = TileState.Blue;
+    public bool IsTransitioning { get; private set; }
 
-    public TileState State { get; private set; }
-    public TileState NextState { get; private set; }
-    public bool holdNextBeat;
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    static readonly int ColorId = Shader.PropertyToID("_Color");
 
     Renderer rend;
-    Color currentColor = Color.white;
-    int occupants;
+    MaterialPropertyBlock block;
+    Color currentColor;
+    Coroutine fade;
 
-    void Awake() => rend = GetComponent<Renderer>();
+    void Awake()
+    {
+        rend = GetComponent<Renderer>();
+        block = new MaterialPropertyBlock();
+        currentColor = blueColor;
+        ApplyColor(currentColor);
+    }
 
-    Color ColorFor(TileState s) => s switch
+    public Color ColorFor(TileState s) => s switch
     {
         TileState.Blue => blueColor,
+        TileState.Yellow => yellowColor,
         TileState.Red => redColor,
         TileState.Green => greenColor,
         TileState.Purple => purpleColor,
         _ => Color.white
     };
 
-    public void SetState(TileState s)
+    // Instantly sets a state (used at start-up).
+    public void SetStateImmediate(TileState s)
     {
+        if (fade != null) StopCoroutine(fade);
+        IsTransitioning = false;
         State = s;
         currentColor = ColorFor(s);
-        ApplyColor();
+        ApplyColor(currentColor);
     }
 
-    public void SetNext(TileState s) => NextState = s;
-
-    // Blink helper: shows the incoming color or the current one, without changing State.
-    public void ShowPreview(bool showNext)
+    // Smoothly fades to a new state; the state applies once the fade ends.
+    public void TransitionTo(TileState s, float duration)
     {
-        currentColor = ColorFor(showNext ? NextState : State);
-        ApplyColor();
+        if (fade != null) StopCoroutine(fade);
+        fade = StartCoroutine(FadeRoutine(s, duration));
     }
 
-    public void SetDark()
+    IEnumerator FadeRoutine(TileState target, float duration)
     {
-        currentColor = Color.black;
-        ApplyColor();
+        IsTransitioning = true;
+        Color from = currentColor;
+        Color to = ColorFor(target);
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.deltaTime;
+            currentColor = Color.Lerp(from, to, Mathf.Clamp01(t / duration));
+            ApplyColor(currentColor);
+            yield return null;
+        }
+        currentColor = to;
+        ApplyColor(currentColor);
+        State = target;
+        IsTransitioning = false;
+        fade = null;
     }
 
-    public void PlayerEntered()
+    void ApplyColor(Color c)
     {
-        occupants++;
-        ApplyColor();
-    }
-
-    public void PlayerLeft()
-    {
-        occupants = Mathf.Max(0, occupants - 1);
-        ApplyColor();
-    }
-
-    void ApplyColor()
-    {
-        float glow = occupants > 0 ? steppedGlow : normalGlow;
-
-        // Built-in/Standard shader. For URP use "_BaseColor" instead of material.color.
-        rend.material.color = currentColor;
-        rend.material.EnableKeyword("_EMISSION");
-        rend.material.SetColor("_EmissionColor", currentColor * glow);
+        if (rend == null) return;
+        rend.GetPropertyBlock(block);
+        block.SetColor(BaseColorId, c);
+        block.SetColor(ColorId, c);
+        rend.SetPropertyBlock(block);
     }
 }

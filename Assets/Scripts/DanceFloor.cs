@@ -1,143 +1,209 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
+// Runs danger patterns one at a time: Blue -> Yellow (warning) -> Red (danger) -> Blue, then a gap.
 public class DanceFloor : MonoBehaviour
 {
     public Tile tilePrefab;
     public float tileSize = 1.1f;
-    public float bpm = 100f;
 
-    [Header("Beat Warning")]
-    public float warnTime = 0.5f;     // seconds before each beat that tiles start blinking
-    public float blinkRate = 0.1f;    // seconds per blink step
+    [Header("Timing (seconds)")]
+    public float dangerDuration = 1.5f;
+    public float transitionDuration = 0.3f;
+    public float gapBeforeNextPattern = 0.5f;
+    public float startDelay = 1.5f;
 
-    [Header("Game Over Blink")]
-    public float blinkInterval = 0.2f;
-    public int blinkCount = 6;
+    [Header("Levels (endless)")]
+    public float secondsPerLevel = 10f;
+    public float elapsedTime;          // play time since patterns started
+    public int patternsCompleted;
 
-    public System.Action OnBeatEvent;
+    [Header("Pattern Size (tiles per pattern)")]
+    [Tooltip("Dangerous tiles at level 1.")]
+    public int minDangerTiles = 3;
+    [Tooltip("Extra dangerous tiles added per level (0.5 = one more every 2 levels).")]
+    public float dangerTilesPerLevel = 0.5f;
+    [Tooltip("Cap: never more dangerous tiles than this, however long the game runs.")]
+    [UnityEngine.Serialization.FormerlySerializedAs("maxDangerTiles")]
+    public int maxNoOfDangerousTiles = 15;
+
+    [Header("Warning (yellow) time")]
+    [Tooltip("Warning time at level 1, in seconds.")]
+    public float startWarningDelay = 1.5f;
+    [Tooltip("Seconds taken off the warning time per level.")]
+    public float warningDecreasePerLevel = 0.07f;
+    [Tooltip("Cap: the warning never gets shorter than this.")]
+    public float minWarningDelay = 0.6f;
+
+    [Header("Healing tiles (purple -> green)")]
+    [Tooltip("Chance per pattern that a healing tile appears (0.15 = about 1 pattern in 7).")]
+    [Range(0f, 1f)] public float healChance = 0.15f;
+    [Tooltip("Patterns that must pass after a heal before another can appear.")]
+    public int minPatternsBetweenHeals = 3;
+    [Tooltip("Random number of healing tiles per pattern (inclusive).")]
+    public Vector2Int healTilesPerPattern = new Vector2Int(1, 3);
+    int patternsSinceHeal = 999;
+
+    public enum Phase { Idle, Warning, Danger, Reset, Gap }
+    public Phase CurrentPhase { get; private set; } = Phase.Idle;
+
+    public System.Action OnPatternStart;
+
+    [Header("HYPED UP")]
+    public HypedUpManager hyped;
+    // Patterns run this many times faster while HYPED UP.
+    public float SpeedFactor => hyped != null && hyped.IsHyped ? Mathf.Max(0.01f, hyped.speedMultiplier) : 1f;
+
+    // Endless: the level keeps rising; difficulty values are capped separately.
+    public int CurrentLevel => 1 + Mathf.FloorToInt(elapsedTime / Mathf.Max(0.01f, secondsPerLevel));
+
+    bool running;
+
+    void Update()
+    {
+        if (running) elapsedTime += Time.deltaTime;
+    }
+
+    public float CurrentWarningTime =>
+        Mathf.Max(minWarningDelay, startWarningDelay - warningDecreasePerLevel * (CurrentLevel - 1));
 
     const int Size = 5;
     float Offset => (Size - 1) / 2f;
     Tile[,] tiles = new Tile[Size, Size];
-    float beatInterval, nextBeat;
-    bool isGameOver;
-    bool previewShowingNext;
+    readonly List<Tile> allTiles = new List<Tile>();
 
     void Start()
     {
-        beatInterval = 60f / bpm;
-        nextBeat = Time.time + beatInterval;
-
-        // Pick up the tiles that already exist as children (built in the editor)
+        // Place each existing child tile in the grid by its position, not hierarchy order.
         tiles = new Tile[Size, Size];
-        Tile[] found = GetComponentsInChildren<Tile>();
-        for (int i = 0; i < found.Length && i < Size * Size; i++)
+        allTiles.Clear();
+        foreach (Tile t in GetComponentsInChildren<Tile>())
         {
-            int x = i / Size;
-            int z = i % Size;
-            tiles[x, z] = found[i];
-            found[i].holdNextBeat = false;
-            found[i].SetState(TileState.Blue);
-            found[i].SetNext(RollState());
+            Vector2Int c = CellOf(t.transform.position);
+            if (c.x < 0 || c.x >= Size || c.y < 0 || c.y >= Size) continue;
+            tiles[c.x, c.y] = t;
+            allTiles.Add(t);
+            t.SetStateImmediate(TileState.Blue);
+        }
+        StartCoroutine(PatternLoop());
+    }
+
+    Vector2Int CellOf(Vector3 worldPos)
+    {
+        Vector3 local = worldPos - transform.position;
+        return new Vector2Int(Mathf.RoundToInt(local.x / tileSize + Offset),
+                              Mathf.RoundToInt(local.z / tileSize + Offset));
+    }
+
+    int DangerTileCount()
+    {
+        int n = minDangerTiles + Mathf.FloorToInt(dangerTilesPerLevel * (CurrentLevel - 1));
+        return Mathf.Clamp(n, 1, Mathf.Max(1, maxNoOfDangerousTiles));
+    }
+
+    List<Tile> PickPattern()
+    {
+        var pool = new List<Tile>();
+        foreach (Tile t in allTiles)
+            if (t.State == TileState.Blue) pool.Add(t);   // never green/purple tiles
+
+        int count = Mathf.Min(DangerTileCount(), pool.Count);
+        var picked = new List<Tile>(count);
+        for (int i = 0; i < count; i++)
+        {
+            int idx = Random.Range(0, pool.Count);
+            picked.Add(pool[idx]);
+            pool.RemoveAt(idx);
+        }
+        return picked;
+    }
+
+    // Rare heal: picks from blue tiles that are NOT in this pattern's danger set.
+    List<Tile> PickHealTiles(List<Tile> danger)
+    {
+        var heal = new List<Tile>();
+        patternsSinceHeal++;
+        if (patternsSinceHeal <= minPatternsBetweenHeals || Random.value > healChance) return heal;
+
+        var pool = new List<Tile>();
+        foreach (Tile t in allTiles)
+            if (t.State == TileState.Blue && !danger.Contains(t)) pool.Add(t);
+        int count = Mathf.Min(
+    Random.Range(healTilesPerPattern.x, healTilesPerPattern.y + 1),
+    pool.Count
+);
+        for (int i = 0; i < count; i++)
+        {
+            int idx = Random.Range(0, pool.Count);
+            heal.Add(pool[idx]);
+            pool.RemoveAt(idx);
+        }
+        if (heal.Count > 0) patternsSinceHeal = 0;
+        return heal;
+    }
+
+    IEnumerator PatternLoop()
+    {
+        yield return new WaitForSeconds(startDelay);
+        running = true;
+
+        while (true)
+        {
+            List<Tile> pattern = PickPattern();
+            List<Tile> heal = PickHealTiles(pattern);
+            OnPatternStart?.Invoke();
+
+            // Warning: fade to yellow (heal tiles to purple), then hold for this level's warning time.
+            CurrentPhase = Phase.Warning;
+            float s = SpeedFactor;
+            foreach (Tile t in pattern) t.TransitionTo(TileState.Yellow, transitionDuration / s);
+            foreach (Tile t in heal) t.TransitionTo(TileState.Purple, transitionDuration / s);
+            yield return new WaitForSeconds((transitionDuration + CurrentWarningTime) / s);
+
+            // Danger: fade to red, then hold.
+            CurrentPhase = Phase.Danger;
+            s = SpeedFactor;
+            foreach (Tile t in pattern) t.TransitionTo(TileState.Red, transitionDuration / s);
+            foreach (Tile t in heal) t.TransitionTo(TileState.Green, transitionDuration / s);
+            yield return new WaitForSeconds((transitionDuration + dangerDuration) / s);
+
+            // Reset: back to blue.
+            CurrentPhase = Phase.Reset;
+            s = SpeedFactor;
+            foreach (Tile t in pattern) t.TransitionTo(TileState.Blue, transitionDuration / s);
+            foreach (Tile t in heal) t.TransitionTo(TileState.Blue, transitionDuration / s);
+            yield return new WaitForSeconds(transitionDuration / s);
+
+            // Gap before next pattern.
+            CurrentPhase = Phase.Gap;
+            yield return new WaitForSeconds(gapBeforeNextPattern / SpeedFactor);
+            patternsCompleted++;
         }
     }
 
-    void Update()
-    {
-        if (isGameOver) return;
-
-        if (Time.time >= nextBeat)
-        {
-            OnBeat();
-            nextBeat += beatInterval;
-        }
-
-        UpdatePreview();
-    }
-
-    TileState RollState()
-    {
-        float r = Random.value;
-        if (r < 0.55f) return TileState.Blue;
-        if (r < 0.75f) return TileState.Red;
-        if (r < 0.90f) return TileState.Green;
-        return TileState.Purple;
-    }
-
-    void OnBeat()
-    {
-        foreach (Tile t in tiles)
-        {
-            if (t == null) continue;
-
-            bool wasHold = t.holdNextBeat;   // this beat's state came from a green hold
-            t.SetState(t.NextState);         // apply the state that was blinking
-
-            if (t.State == TileState.Green && !wasHold)
-            {
-                t.SetNext(TileState.Green);  // fresh green stays green one more beat
-                t.holdNextBeat = true;
-            }
-            else
-            {
-                t.holdNextBeat = false;
-                t.SetNext(RollState());
-            }
-        }
-
-        previewShowingNext = false;
-        OnBeatEvent?.Invoke();
-    }
-
-    void UpdatePreview()
-    {
-        float timeLeft = nextBeat - Time.time;
-        bool showNext = timeLeft <= warnTime && Mathf.FloorToInt(timeLeft / blinkRate) % 2 == 0;
-
-        if (showNext == previewShowingNext) return;
-        previewShowingNext = showNext;
-
-        foreach (Tile t in tiles)
-            if (t != null) t.ShowPreview(showNext);
-    }
-
-    public IEnumerator GameOverBlink()
-    {
-        isGameOver = true;   // stops the beat so nothing else changes
-
-        for (int i = 0; i < blinkCount; i++)
-        {
-            foreach (Tile t in tiles)
-            {
-                if (t == null) continue;
-                if (i % 2 == 0) t.SetState(TileState.Red);
-                else t.SetDark();
-            }
-            yield return new WaitForSeconds(blinkInterval);
-        }
-    }
+    // Grid helpers for dashing: cell (x = column along world X, y = row along world Z).
+    public Vector2Int GetCell(Vector3 worldPos) => CellOf(worldPos);
+    public bool IsInside(Vector2Int c) => c.x >= 0 && c.x < Size && c.y >= 0 && c.y < Size;
+    public Vector3 CellCenter(Vector2Int c) =>
+        transform.position + new Vector3((c.x - Offset) * tileSize, 0f, (c.y - Offset) * tileSize);
 
     public Tile GetTileAt(Vector3 worldPos)
     {
-        Vector3 local = worldPos - transform.position;
-        int x = Mathf.RoundToInt(local.x / tileSize + Offset);
-        int z = Mathf.RoundToInt(local.z / tileSize + Offset);
-        if (x < 0 || x >= Size || z < 0 || z >= Size) return null;
-        return tiles[x, z];
+        Vector2Int c = CellOf(worldPos);
+        if (c.x < 0 || c.x >= Size || c.y < 0 || c.y >= Size) return null;
+        return tiles[c.x, c.y];
     }
 
     [ContextMenu("Build Floor")]
     void BuildFloor()
     {
         ClearFloor();
-
         for (int x = 0; x < Size; x++)
             for (int z = 0; z < Size; z++)
             {
                 Vector3 pos = transform.position +
                     new Vector3((x - Offset) * tileSize, 0, (z - Offset) * tileSize);
-
 #if UNITY_EDITOR
                 Tile t = (Tile)UnityEditor.PrefabUtility.InstantiatePrefab(tilePrefab, transform);
                 t.transform.position = pos;

@@ -1,44 +1,57 @@
 using UnityEngine;
 
-// Put this on BOTH players (keyboard and mouse).
+// Put this on BOTH players. Each player is checked independently:
+// standing on an active red tile costs 1 life, at most once per pattern.
 public class DancePlayer : MonoBehaviour
 {
     public DanceFloor floor;
     public DanceStats stats;
 
-    Tile current;
+    public bool hitThisPattern;
+    public bool healedThisPattern;
+    // True while the player is mid-dash: tiles passed over during a dash never hurt.
+    public bool isDashing;
+    public Tile CurrentTile { get; private set; }
 
-    void Start() => floor.OnBeatEvent += CheckTile;
+    PlayerControllerKeyboard keyboard;
+    PlayerControllerMouse mouse;
+
+    void Start()
+    {
+        keyboard = GetComponent<PlayerControllerKeyboard>();
+        mouse = GetComponent<PlayerControllerMouse>();
+        floor.OnPatternStart += ResetHit;
+    }
 
     void OnDestroy()
     {
-        if (floor != null) floor.OnBeatEvent -= CheckTile;
-        if (current != null) current.PlayerLeft();
+        if (floor != null) floor.OnPatternStart -= ResetHit;
     }
+
+    void ResetHit() { hitThisPattern = false; healedThisPattern = false; }
 
     void Update()
     {
-        Tile t = floor.GetTileAt(transform.position);
-        if (t == current) return;
+        CurrentTile = floor.GetTileAt(transform.position);
+        isDashing = (keyboard != null && keyboard.IsDashing) || (mouse != null && mouse.IsDashing);
 
-        if (current != null) current.PlayerLeft();
-        current = t;
-        if (current != null) current.PlayerEntered();
-    }
+        // Only the tile the player stops on counts, not ones crossed mid-dash.
+        if (CurrentTile == null || isDashing) return;
 
-    void CheckTile()
-    {
-        Tile t = floor.GetTileAt(transform.position);
-        if (t == null) return;
-
-        switch (t.State)
+        // A fully green tile heals +1, at most once per pattern.
+        if (!healedThisPattern && CurrentTile.State == TileState.Green && !CurrentTile.IsTransitioning)
         {
-            case TileState.Blue: stats.score += 10 * stats.scoreMultiplier; break;
-            case TileState.Red: stats.health -= 1; break;
-            case TileState.Green: break;   // safe, no effect
-            case TileState.Purple: stats.score += 50 * stats.scoreMultiplier; break;
+            healedThisPattern = true;
+            stats.health += 1;
         }
 
-        Debug.Log($"{name} on {t.State} | Score: {stats.score} | Health: {stats.health}");
+        if (hitThisPattern) return;
+
+        // Green (safe) and yellow (warning) never hurt; only a fully red tile does.
+        if (CurrentTile.State == TileState.Red && !CurrentTile.IsTransitioning)
+        {
+            hitThisPattern = true;
+            stats.health -= 1;
+        }
     }
 }

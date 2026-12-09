@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Custom_AudioReactiveOrganicOrb
+  m_Shader: {fileID: 4800000, guid: 6f7672ed41e05e14a887db7c58690592, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _AudioLevel: 0
+    - _Bass: 0
+    - _BassBulge: 0.175
+    - _EmissionIntensity: 1.5
+    - _Metallic: 0.1
+    - _MidWaves: 0.085
+    - _Mids: 0
+    - _NoiseScale: 1.06
+    - _NoiseSpeed: 0.45
+    - _OverallPulse: 0.055
+    - _Smoothness: 1
+    - _Treble: 0
+    - _TrebleDetail: 0.034
+    - _WaveFrequency: 3.91
+    m_Colors:
+    - _BaseColor: {r: 0.079999976, g: 0.34999996, b: 0.9, a: 1}
+    - _EmissionColor: {r: 0.05, g: 0.4, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
