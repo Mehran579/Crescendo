@@ -1,40 +1,73 @@
 using UnityEngine;
 
-// HYPED UP cycle: normal play for 'normalDuration', then HYPED UP for 'hypedDuration',
-// then a cool-down, then the normal countdown starts again.
+// HYPED UP follows the music: when a track starts, wait for its hype up point,
+// stay HYPED UP for 'hypedDuration', then wait (Cooldown) until the next track starts.
 public class HypedUpManager : MonoBehaviour
 {
-    [Header("Cycle (seconds)")]
-    public float normalDuration = 19.35f;
+    [Header("HYPED UP")]
     public float hypedDuration = 10f;
-    public float cooldownDuration = 5.48f;
-
-    [Header("HYPED UP Effect")]
     [Tooltip("How much faster tile patterns run while HYPED UP (2 = twice as fast).")]
     public float speedMultiplier = 2f;
 
+    // Normal = counting to this track's hype point, Hyped = active, Cooldown = waiting for the next track.
     public enum HypePhase { Normal, Hyped, Cooldown }
-    public HypePhase Phase { get; private set; } = HypePhase.Normal;
+    public HypePhase Phase { get; private set; } = HypePhase.Cooldown;
     public bool IsHyped => Phase == HypePhase.Hyped;
-    public float PhaseTimeLeft => Mathf.Max(0f, phaseEnd - timer);
+
+    // Seconds until the current phase ends (infinite while waiting for the next track).
+    public float PhaseTimeLeft => Phase switch
+    {
+        HypePhase.Normal when hypePoint > 0f => Mathf.Max(0f, hypePoint - SongTime),
+        HypePhase.Hyped => Mathf.Max(0f, hypedDuration - timer),
+        _ => float.PositiveInfinity
+    };
 
     public System.Action<bool> OnHypedChanged;
 
-    public float timer;   // time spent in the current phase
-    float phaseEnd;
+    public float timer;   // time spent HYPED UP so far
+    float hypePoint;
+    MusicManager music;
 
-    void Start() => Enter(HypePhase.Normal);
+    float SongTime => music != null ? music.SongTime : 0f;
+
+    void Awake()
+    {
+        music = MusicManager.Instance != null ? MusicManager.Instance : FindAnyObjectByType<MusicManager>();
+        if (music != null) music.OnTrackStarted += TrackStarted;
+    }
+
+    void Start()
+    {
+        if (music != null && music.CurrentTrack != null && Phase == HypePhase.Cooldown && hypePoint == 0f)
+            TrackStarted(music.CurrentTrack);   // a track was already playing
+    }
+
+    void OnDestroy()
+    {
+        if (music != null) music.OnTrackStarted -= TrackStarted;
+    }
+
+    void TrackStarted(MusicTrack t)
+    {
+        hypePoint = t != null ? t.hypeUpPoint : 0f;
+        Enter(hypePoint > 0f ? HypePhase.Normal : HypePhase.Cooldown);   // also ends any HYPED UP still running
+    }
 
     void Update()
     {
-        timer += Time.deltaTime;
-        if (timer < phaseEnd) return;
-
         switch (Phase)
         {
-            case HypePhase.Normal: Enter(HypePhase.Hyped); break;
-            case HypePhase.Hyped: Enter(HypePhase.Cooldown); break;
-            default: Enter(HypePhase.Normal); break;
+            case HypePhase.Normal:
+                if (SongTime >= hypePoint)
+                {
+                    Enter(HypePhase.Hyped);
+                    timer = SongTime - hypePoint;   // stay in sync if this frame arrived late
+                }
+                break;
+            case HypePhase.Hyped:
+                timer += Time.deltaTime;
+                if (timer >= hypedDuration) Enter(HypePhase.Cooldown);
+                break;
         }
     }
 
@@ -43,12 +76,6 @@ public class HypedUpManager : MonoBehaviour
         bool wasHyped = IsHyped;
         Phase = p;
         timer = 0f;
-        phaseEnd = p switch
-        {
-            HypePhase.Normal => normalDuration,
-            HypePhase.Hyped => hypedDuration,
-            _ => cooldownDuration
-        };
         if (wasHyped != IsHyped) OnHypedChanged?.Invoke(IsHyped);
     }
 }

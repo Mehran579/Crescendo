@@ -43,6 +43,8 @@ public class PlayerControllerKeyboard : MonoBehaviour
     private void OnDisable() => Move.action.Disable();
 
     bool IsHyped => hyped != null && hyped.IsHyped && floor != null;
+    // Walk speed grows with the floor's level (capped on DanceFloor). Dashes are not affected.
+    float LevelSpeed => floor != null ? floor.PlayerSpeedFactor : 1f;
 
     private void FixedUpdate()
     {
@@ -68,7 +70,7 @@ public class PlayerControllerKeyboard : MonoBehaviour
         iswalking = movement != Vector3.zero;
         if (iswalking) lastlookindir = movement;
         anim.SetBool("isWalking", iswalking);
-        rb.linearVelocity = movement * MoveSpeed;
+        rb.linearVelocity = movement * MoveSpeed * LevelSpeed;
     }
 
     void HypedMove(Vector2 inputVector)

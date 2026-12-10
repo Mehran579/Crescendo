@@ -44,6 +44,8 @@ public class PlayerControllerMouse : MonoBehaviour
     private void OnDisable() => Click.action.Disable();
 
     bool IsHyped => hyped != null && hyped.IsHyped && floor != null;
+    // Walk speed grows with the floor's level (capped on DanceFloor). Dashes are not affected.
+    float LevelSpeed => floor != null ? floor.PlayerSpeedFactor : 1f;
 
     private void Update()
     {
@@ -126,7 +128,7 @@ public class PlayerControllerMouse : MonoBehaviour
             toTarget.y = 0;
 
             Vector3 movement = Vector3.zero;
-            float arriveDistance = Mathf.Max(stopDistance, MoveSpeed * Time.fixedDeltaTime);
+            float arriveDistance = Mathf.Max(stopDistance, MoveSpeed * LevelSpeed * Time.fixedDeltaTime);
 
             if (hasTarget && toTarget.magnitude > arriveDistance)
             {
@@ -140,7 +142,8 @@ public class PlayerControllerMouse : MonoBehaviour
                 iswalking = false;
             }
             anim.SetBool("isWalking", iswalking);
-            rb.linearVelocity = new Vector3(movement.x * MoveSpeed, rb.linearVelocity.y, movement.z * MoveSpeed);
+            float speed = MoveSpeed * LevelSpeed;
+            rb.linearVelocity = new Vector3(movement.x * speed, rb.linearVelocity.y, movement.z * speed);
         }
 
         if (lastlookindir.sqrMagnitude > 0.0001f)

@@ -45,6 +45,16 @@ public class DanceFloor : MonoBehaviour
     public Vector2Int healTilesPerPattern = new Vector2Int(1, 3);
     int patternsSinceHeal = 999;
 
+    [Header("Player speed (per level)")]
+    [Tooltip("Extra player speed per level above 1 (0.03 = +3% per level).")]
+    public float playerSpeedPerLevel = 0.03f;
+    [Tooltip("Cap: players never move faster than this multiple of their base speed.")]
+    public float maxPlayerSpeedMultiplier = 1.6f;
+
+    // Multiplier for player walk and dash speed at the current level (1 at level 1).
+    public float PlayerSpeedFactor =>
+        Mathf.Clamp(1f + playerSpeedPerLevel * (CurrentLevel - 1), 1f, Mathf.Max(1f, maxPlayerSpeedMultiplier));
+
     public enum Phase { Idle, Warning, Danger, Reset, Gap }
     public Phase CurrentPhase { get; private set; } = Phase.Idle;
 
