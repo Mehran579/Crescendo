@@ -1,4 +1,7 @@
 using UnityEngine;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 
 // Aesthetic audio equalizer: a row of glowing bars driven by the music's spectrum,
 // mirrored so bass sits in the middle, with floating peak caps that fall slowly.
@@ -10,6 +13,15 @@ public class SongEqualizer : MonoBehaviour
     public AudioSource source;
     [Range(6, 13)] public int fftPower = 10;          // 2^10 = 1024 spectrum samples
     public FFTWindow window = FFTWindow.BlackmanHarris;
+    [Tooltip("Browser builds only: scales the browser's audio levels to match the Editor. Raise if bars look low on the web.")]
+    public float webglGain = 1f;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    // Assets/Plugins/WebGL/SongEqualizerWebGL.jslib: Unity's spectrum is empty in WebGL,
+    // so the browser's own audio analyser supplies it.
+    [DllImport("__Internal")] static extern int EQ_Init(int fftSize);
+    [DllImport("__Internal")] static extern int EQ_GetSpectrum(float[] data, int length);
+#endif
 
     [Header("Bars")]
     [Tooltip("Bars on each side of the centre (total = 2x).")]
@@ -75,6 +87,9 @@ public class SongEqualizer : MonoBehaviour
 
         int samples = 1 << fftPower;
         spectrum = new float[samples];
+#if UNITY_WEBGL && !UNITY_EDITOR
+        EQ_Init(samples * 2);   // browser FFT size = 2x the number of bins
+#endif
         levels = new float[barsPerSide];
         peaks = new float[barsPerSide];
         peakTimers = new float[barsPerSide];
@@ -140,8 +155,15 @@ public class SongEqualizer : MonoBehaviour
     {
         if (bars == null) return;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Browser analyser hears all game audio (music + effects).
+        int got = EQ_GetSpectrum(spectrum, spectrum.Length);
+        if (got == 0) System.Array.Clear(spectrum, 0, spectrum.Length);
+        else if (webglGain != 1f) for (int i = 0; i < got; i++) spectrum[i] *= webglGain;
+#else
         if (source != null) source.GetSpectrumData(spectrum, 0, window);
         else AudioListener.GetSpectrumData(spectrum, 0, window);
+#endif
 
         float dt = Time.deltaTime;
         for (int i = 0; i < barsPerSide; i++)

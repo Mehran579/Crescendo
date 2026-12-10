@@ -249,7 +249,8 @@ MeshRenderer:
   m_MeshLodSelectionBias: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
-  m_Materials: []
+  m_Materials:
+  - {fileID: 0}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -289,13 +290,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 34288952}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.5701, y: 1.4964, z: -8.138}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
+  m_LocalPosition: {x: -0.5701, y: 1.394, z: -7.94}
   m_LocalScale: {x: 10.5768, y: 3.9927, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!1 &45481077 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 9017484664307500583, guid: edbad0291aa8cfe4a87cb078e7acb62c, type: 3}
@@ -2645,6 +2646,8 @@ MonoBehaviour:
   playerSpeedPerLevel: 0.03
   maxPlayerSpeedMultiplier: 1.6
   hyped: {fileID: 773667509}
+  debugLevel: 1
+  debugShowTime: 2
 --- !u!4 &773667508
 Transform:
   m_ObjectHideFlags: 0
@@ -5622,6 +5625,7 @@ MonoBehaviour:
   source: {fileID: 0}
   fftPower: 10
   window: 5
+  webglGain: 1
   barsPerSide: 24
   width: 10
   barFill: 0.7
@@ -6295,6 +6299,7 @@ MonoBehaviour:
   source: {fileID: 0}
   fftPower: 10
   window: 5
+  webglGain: 1
   barsPerSide: 24
   width: 10
   barFill: 0.7
@@ -7783,6 +7788,21 @@ MonoBehaviour:
   - clip: {fileID: 8300000, guid: f5762e695cec0ab44b4a26887dd02810, type: 3}
     hypeUpPoint: 18
     barLength: 1.6363636
+  - clip: {fileID: 8300000, guid: c72926875fed86b4ca68ff3e6a766751, type: 3}
+    hypeUpPoint: 18.5
+    barLength: 1.6818181
+  - clip: {fileID: 8300000, guid: 26824a822ff420442a29b65fa9f2b263, type: 3}
+    hypeUpPoint: 19
+    barLength: 1.7272727
+  - clip: {fileID: 8300000, guid: 5498157b30757874291dbe124567a114, type: 3}
+    hypeUpPoint: 19
+    barLength: 1.7272727
+  - clip: {fileID: 8300000, guid: a32e3d51e49fdb742ac6594a1794f621, type: 3}
+    hypeUpPoint: 19
+    barLength: 1.7272727
+  - clip: {fileID: 8300000, guid: aa82b373df810ca499a8079a0770b3c5, type: 3}
+    hypeUpPoint: 19
+    barLength: 1.7272727
   barsBeforeHype: 11
   volume: 0.6
   keepPlayingOnRestart: 0
