@@ -14,6 +14,18 @@ public class ClubLighting : MonoBehaviour
     [Tooltip("Club/AdditiveBeam material used for beams and lasers.")]
     public Material beamMaterial;
 
+    [Header("Overall")]
+    [Tooltip("Master brightness for every club light, beam and laser. 1 = full.")]
+    [Range(0f, 1.5f)] public float overallBrightness = 0.6f;
+    [Tooltip("How hard the lights flash on each beat. 0 = steady, 1 = full flash.")]
+    [Range(0f, 1f)] public float beatFlash = 0.5f;
+    [Tooltip("How fast spotlights and lasers move. 1 = original speed.")]
+    [Range(0.1f, 2f)] public float motionSpeed = 0.7f;
+    [Tooltip("Turn the lasers on or off (also works while playing).")]
+    public bool enableLasers = true;
+    [Tooltip("Turn the strobe flashes on or off.")]
+    public bool enableStrobe = true;
+
     [Header("Club mood (runtime only, restored on stop)")]
     public bool darkenScene = true;
     public float mainLightIntensity = 0.35f;
@@ -278,20 +290,24 @@ public class ClubLighting : MonoBehaviour
         if (half != lastHalf)
         {
             lastHalf = half;
-            if (overdrive) { strobeTimer = strobeFlashTime; pulse = 1f; }
+            // OVERDRIVE strobe on every beat (not every half beat) so it's punchy but not harsh.
+            if (overdrive && half % 2 == 0) { strobeTimer = strobeFlashTime; pulse = 1f; }
         }
         if (buildUp)
         {
             // Strobe gets faster as HYPED UP gets closer.
             float progress = 1f - Mathf.Clamp01(hyped.PhaseTimeLeft / Mathf.Max(0.01f, buildUpBars * barLen));
-            float interval = Mathf.Lerp(beatLen, beatLen * 0.125f, progress);
+            float interval = Mathf.Lerp(beatLen, beatLen * 0.25f, progress);
             if (Time.time >= nextBuildStrobe) { strobeTimer = strobeFlashTime; nextBuildStrobe = Time.time + interval; }
         }
         pulse = Mathf.MoveTowards(pulse, 0f, Time.deltaTime / Mathf.Max(0.05f, beatLen * 0.8f));
         strobeTimer -= Time.deltaTime;
 
         CurrentProgram = (Program)((bar / Mathf.Max(1, barsPerProgram)) % 5);
-        float speed = Mathf.Lerp(1f, 3f, hypeBlend);
+        if (!enableLasers && CurrentProgram == Program.Lasers) CurrentProgram = Program.Sweep;
+        float speed = Mathf.Lerp(1f, 2f, hypeBlend) * motionSpeed;
+        float B = overallBrightness;
+        float pulseK = pulse * beatFlash;   // softened beat flash
         float t = Time.time * sweepSpeed * speed;
 
         // ---- moving heads ----
@@ -306,21 +322,22 @@ public class ClubLighting : MonoBehaviour
                 case Program.Mirror:
                     px = k * size.x * 0.9f * Mathf.Sin(t * 1.3f);
                     pz = Mathf.Sin(t * 1.3f + i) * 0.3f * size.z;
-                    level = overdrive ? 0.5f + 0.5f * pulse : 0.6f + 0.4f * pulse; break;
+                    level = overdrive ? 0.6f + 0.4f * pulseK : 0.6f + 0.4f * pulseK; break;
                 case Program.Chase:
                     px = k * size.x * 0.8f; pz = 0f;
-                    level = (half % n) == i ? 1f : 0.06f; break;
+                    level = (half % n) == i ? 1f : 0.25f; break;
                 case Program.Pulse:
                     px = Mathf.Sin(t + i) * 0.15f * size.x; pz = Mathf.Cos(t * 0.8f + i) * 0.15f * size.z;
-                    level = 0.15f + 0.85f * pulse; break;
+                    level = 0.4f + 0.6f * pulseK; break;
                 case Program.Lasers:
                     px = Mathf.Sin(t * 0.5f) * 0.4f * size.x + k * 0.3f * size.x; pz = Mathf.Cos(t * 0.4f) * 0.3f * size.z;
                     level = 0.3f; break;
                 default: // Sweep
                     px = Mathf.Sin(t) * 0.4f * size.x + k * 0.3f * size.x; pz = Mathf.Cos(t * 0.8f) * 0.35f * size.z;
-                    level = 0.7f + 0.3f * pulse; break;
+                    level = 0.7f + 0.3f * pulseK; break;
             }
-            if (buildUp) { px = k * 0.1f * size.x; pz = 0f; level = 0.6f + 0.4f * pulse; }   // converge on the centre
+            if (buildUp) { px = k * 0.1f * size.x; pz = 0f; level = 0.6f + 0.4f * pulseK; }
+            level *= B;   // converge on the centre
 
             Vector3 target = center + new Vector3(px, 0f, pz);
             Transform h = heads[i];
@@ -340,11 +357,11 @@ public class ClubLighting : MonoBehaviour
         {
             Color c = overdrive ? Pick(overdrivePalette, beat + i) : Pick(palette, bar + i * 2 + 1);
             washes[i].color = c;
-            washes[i].intensity = washIntensity * (0.35f + 0.65f * pulse) * (overdrive ? 1.4f : 1f);
+            washes[i].intensity = washIntensity * B * (0.5f + 0.5f * pulseK) * (overdrive ? 1.25f : 1f);
         }
 
         // ---- lasers ----
-        bool lasersOn = overdrive || CurrentProgram == Program.Lasers;
+        bool lasersOn = enableLasers && (overdrive || CurrentProgram == Program.Lasers);
         laserBlend = Mathf.MoveTowards(laserBlend, lasersOn ? 1f : 0f, Time.deltaTime * 4f);
         int ln = lasers.Count;
         for (int j = 0; j < ln; j++)
@@ -360,11 +377,11 @@ public class ClubLighting : MonoBehaviour
             lr.SetPosition(0, origin);
             lr.SetPosition(1, origin + dir * laserLength);
             Color c = overdrive ? Pick(overdrivePalette, beat + j) : Pick(palette, bar + j);
-            c.a = laserAlpha * laserBlend * (0.6f + 0.4f * pulse);
+            c.a = laserAlpha * B * laserBlend * (0.7f + 0.3f * pulseK);
             lr.startColor = c; lr.endColor = c;
         }
 
         // ---- strobe ----
-        strobe.intensity = strobeTimer > 0f ? strobeIntensity : 0f;
+        strobe.intensity = enableStrobe && strobeTimer > 0f ? strobeIntensity * B : 0f;
     }
 }
