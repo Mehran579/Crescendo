@@ -11,8 +11,10 @@ public class ClubLighting : MonoBehaviour
     public DanceFloor floor;
     public HypedUpManager hyped;
     public Light mainLight;
-    [Tooltip("Club/AdditiveBeam material used for beams and lasers.")]
+    [Tooltip("Club/AdditiveBeam material for the spotlight beam cones.")]
     public Material beamMaterial;
+    [Tooltip("Club/AdditiveBeam material for the lasers (fades along the line).")]
+    public Material laserMaterial;
 
     [Header("Overall")]
     [Tooltip("Master brightness for every club light, beam and laser. 1 = full.")]
@@ -43,8 +45,10 @@ public class ClubLighting : MonoBehaviour
 
     [Header("Moving heads")]
     [Range(0, 12)] public int headCount = 6;
-    public float headHeight = 4.5f;
-    public float headBackOffset = 1f;
+    [Tooltip("Build Rig only: height of the moving heads above the floor.")]
+    public float headHeight = 3.2f;
+    [Tooltip("Build Rig only: distance from the floor's back edge (negative = over the floor).")]
+    public float headBackOffset = -2f;
     public float beamLength = 7f;
     public float beamAngle = 14f;
     [Range(0f, 1f)] public float beamAlpha = 0.18f;
@@ -109,7 +113,21 @@ public class ClubLighting : MonoBehaviour
             foreach (Light l in FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (l.type == LightType.Directional) { mainLight = l; break; }
         mpb = new MaterialPropertyBlock();
+        ComputeFloor();
 
+        CollectRig();
+        // Only builds when the rig isn't in the scene yet (normally it is: use "Build Rig" in the Inspector menu).
+        if (heads.Count == 0 && washes.Count == 0 && lasers.Count == 0 && strobe == null)
+        {
+            BuildRig();
+            CollectRig();
+        }
+        ApplyMood(true);
+    }
+
+    void ComputeFloor()
+    {
+        if (floor == null) floor = FindAnyObjectByType<DanceFloor>();
         Bounds b = new Bounds(floor != null ? floor.transform.position : transform.position, Vector3.one * 10f);
         if (floor != null)
         {
@@ -119,13 +137,102 @@ public class ClubLighting : MonoBehaviour
         center = b.center; center.y = b.max.y;
         size = b.size;
         rigBack = new Vector3(center.x, center.y, center.z + size.z * 0.5f + headBackOffset);
+    }
 
-        BuildHeads();
-        BuildWashes();
-        BuildLasers();
-        strobe = MakeLight("Strobe", LightType.Point, center + Vector3.up * 5f, 25f);
-        strobe.color = Color.white;
-        ApplyMood(true);
+    // Finds the rig objects under this object by name. Move, rotate or delete them freely in the scene.
+    void CollectRig()
+    {
+        heads.Clear(); headLights.Clear(); beams.Clear(); washes.Clear(); lasers.Clear(); strobe = null;
+        foreach (Transform c in transform)
+        {
+            if (c.name.StartsWith("Moving Head") && c.TryGetComponent(out Light hl))
+            {
+                heads.Add(c); headLights.Add(hl);
+                beams.Add(c.GetComponentInChildren<MeshRenderer>(true));
+                hl.intensity = 0f;
+            }
+            else if (c.name.StartsWith("Floor Wash") && c.TryGetComponent(out Light wl)) { washes.Add(wl); wl.intensity = 0f; }
+            else if (c.name.StartsWith("Laser") && c.TryGetComponent(out LineRenderer lr)) { lasers.Add(lr); lr.enabled = false; }
+            else if (c.name == "Strobe" && c.TryGetComponent(out Light sl)) { strobe = sl; sl.intensity = 0f; }
+        }
+    }
+
+    // Creates the rig as real scene objects under this object. In the Editor: component menu > Build Rig.
+    // Running it again replaces the existing rig objects.
+    [ContextMenu("Build Rig")]
+    public void BuildRig()
+    {
+        ComputeFloor();
+        for (int i = transform.childCount - 1; i >= 0; i--)
+        {
+            GameObject c = transform.GetChild(i).gameObject;
+            if (c.name.StartsWith("Moving Head") || c.name.StartsWith("Floor Wash") || c.name.StartsWith("Laser") || c.name == "Strobe")
+            {
+                if (Application.isPlaying) Destroy(c);
+#if UNITY_EDITOR
+                else UnityEditor.Undo.DestroyObjectImmediate(c);
+#endif
+            }
+        }
+
+        // Moving heads: a row over the back part of the floor, close enough to light all of it.
+        Mesh cone = BuildCone(beamLength, beamAngle, 24);
+        for (int i = 0; i < headCount; i++)
+        {
+            float k = headCount == 1 ? 0.5f : (float)i / (headCount - 1);
+            Vector3 pos = rigBack + new Vector3((k - 0.5f) * size.x * 0.9f, headHeight, 0f);
+            Light l = MakeLight($"Moving Head {i + 1}", LightType.Spot, pos, beamLength * 2f);
+            l.spotAngle = beamAngle * 1.3f;
+            l.innerSpotAngle = beamAngle * 0.6f;
+            l.intensity = headLightIntensity;
+            l.enabled = realHeadLights;
+            l.transform.rotation = Quaternion.LookRotation(center - pos);
+
+            var beam = new GameObject("Beam");
+            beam.transform.SetParent(l.transform, false);
+            beam.AddComponent<MeshFilter>().sharedMesh = cone;
+            var mr = beam.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = beamMaterial;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+
+        // Floor washes near the four corners.
+        for (int i = 0; i < 4; i++)
+        {
+            float sx = (i % 2 == 0 ? -0.4f : 0.4f) * size.x;
+            float sz = (i < 2 ? -0.4f : 0.4f) * size.z;
+            Light w = MakeLight($"Floor Wash {i + 1}", LightType.Point, center + new Vector3(sx, 1.2f, sz), washRange);
+            w.intensity = washIntensity;
+        }
+
+        // Lasers: one emitter each at the back, facing the camera side. Rotate them to aim the fan.
+        for (int i = 0; i < laserCount; i++)
+        {
+            float k = laserCount == 1 ? 0.5f : (float)i / (laserCount - 1);
+            var go = new GameObject($"Laser {i + 1}");
+            go.transform.SetParent(transform, false);
+            go.transform.position = rigBack + new Vector3((k - 0.5f) * size.x * 0.3f, headHeight * 0.6f, 0f);
+            go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.sharedMaterial = laserMaterial;
+            lr.positionCount = 2;
+            lr.useWorldSpace = true;
+            lr.textureMode = LineTextureMode.Stretch;
+            lr.startWidth = laserWidth;
+            lr.endWidth = laserWidth * 3f;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            lr.SetPosition(0, go.transform.position);
+            lr.SetPosition(1, go.transform.position + go.transform.forward * laserLength);
+            lr.enabled = !Application.isPlaying;   // visible in the Editor for placing, driven at runtime
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.Undo.RegisterCreatedObjectUndo(go, "Build Rig");
+#endif
+        }
+
+        Light s = MakeLight("Strobe", LightType.Point, center + Vector3.up * 4f, 25f);
+        s.color = Color.white;
     }
 
     Light MakeLight(string name, LightType type, Vector3 pos, float range)
@@ -138,71 +245,10 @@ public class ClubLighting : MonoBehaviour
         l.range = range;
         l.intensity = 0f;
         l.shadows = LightShadows.None;
+#if UNITY_EDITOR
+        if (!Application.isPlaying) UnityEditor.Undo.RegisterCreatedObjectUndo(go, "Build Rig");
+#endif
         return l;
-    }
-
-    void BuildHeads()
-    {
-        Mesh cone = BuildCone(beamLength, beamAngle, 24);
-        Material coneMat = beamMaterial != null ? new Material(beamMaterial) : null;
-        if (coneMat != null) { coneMat.SetFloat("_FadeAxis", 0f); coneMat.SetFloat("_UseEdge", 1f); }
-
-        for (int i = 0; i < headCount; i++)
-        {
-            float k = headCount == 1 ? 0.5f : (float)i / (headCount - 1);
-            Vector3 pos = rigBack + new Vector3((k - 0.5f) * size.x, headHeight, 0f);
-            Light l = MakeLight($"Moving Head {i + 1}", LightType.Spot, pos, beamLength * 1.6f);
-            l.spotAngle = beamAngle * 1.3f;
-            l.innerSpotAngle = beamAngle * 0.6f;
-            l.enabled = realHeadLights;
-            heads.Add(l.transform);
-            headLights.Add(l);
-
-            var beam = new GameObject("Beam");
-            beam.transform.SetParent(l.transform, false);
-            beam.AddComponent<MeshFilter>().sharedMesh = cone;
-            var mr = beam.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = coneMat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            beams.Add(mr);
-        }
-    }
-
-    void BuildWashes()
-    {
-        for (int i = 0; i < 4; i++)
-        {
-            float sx = (i % 2 == 0 ? -0.45f : 0.45f) * size.x;
-            float sz = (i < 2 ? -0.45f : 0.45f) * size.z;
-            washes.Add(MakeLight($"Floor Wash {i + 1}", LightType.Point, center + new Vector3(sx, 0.8f, sz), washRange));
-        }
-    }
-
-    void BuildLasers()
-    {
-        if (beamMaterial == null) return;
-        Material laserMat = new Material(beamMaterial);
-        laserMat.SetFloat("_FadeAxis", 1f);
-        laserMat.SetFloat("_UseEdge", 0f);
-        laserMat.SetFloat("_Falloff", 0.8f);
-        laserMat.SetColor(ColorId, Color.white);
-        for (int i = 0; i < laserCount; i++)
-        {
-            var go = new GameObject($"Laser {i + 1}");
-            go.transform.SetParent(transform, false);
-            var lr = go.AddComponent<LineRenderer>();
-            lr.sharedMaterial = laserMat;
-            lr.positionCount = 2;
-            lr.useWorldSpace = true;
-            lr.textureMode = LineTextureMode.Stretch;
-            lr.startWidth = laserWidth;
-            lr.endWidth = laserWidth * 3f;
-            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            lr.receiveShadows = false;
-            lr.enabled = false;
-            lasers.Add(lr);
-        }
     }
 
     static Mesh BuildCone(float length, float angleDeg, int seg)
@@ -348,8 +394,11 @@ public class ClubLighting : MonoBehaviour
                     : Pick(palette, bar + (prog == Program.Chase ? 0 : i));
             headLights[i].color = c;
             headLights[i].intensity = headLightIntensity * level;
-            mpb.SetColor(ColorId, new Color(c.r, c.g, c.b, beamAlpha * level));
-            beams[i].SetPropertyBlock(mpb);
+            if (beams[i] != null)
+            {
+                mpb.SetColor(ColorId, new Color(c.r, c.g, c.b, beamAlpha * level));
+                beams[i].SetPropertyBlock(mpb);
+            }
         }
 
         // ---- floor wash ----
@@ -370,10 +419,11 @@ public class ClubLighting : MonoBehaviour
             lr.enabled = laserBlend > 0.01f;
             if (!lr.enabled) continue;
             float f = ln == 1 ? 0.5f : (float)j / (ln - 1);
-            float yaw = 180f + Mathf.Lerp(-laserFan, laserFan, f) * 0.5f + Mathf.Sin(t * 1.1f) * 15f;
+            // Each laser fans out around its own emitter's facing: move/rotate the Laser objects to aim them.
+            float yaw = Mathf.Lerp(-laserFan, laserFan, f) * 0.5f + Mathf.Sin(t * 1.1f) * 15f;
             float pitch = -Mathf.Lerp(2f, 18f, 0.5f + 0.5f * Mathf.Sin(t * 1.7f + j * 0.4f));
-            Vector3 origin = rigBack + Vector3.up * 0.4f;
-            Vector3 dir = Quaternion.Euler(pitch, yaw, 0f) * Vector3.forward;
+            Vector3 origin = lr.transform.position;
+            Vector3 dir = lr.transform.rotation * Quaternion.Euler(pitch, yaw, 0f) * Vector3.forward;
             lr.SetPosition(0, origin);
             lr.SetPosition(1, origin + dir * laserLength);
             Color c = overdrive ? Pick(overdrivePalette, beat + j) : Pick(palette, bar + j);
@@ -382,6 +432,6 @@ public class ClubLighting : MonoBehaviour
         }
 
         // ---- strobe ----
-        strobe.intensity = enableStrobe && strobeTimer > 0f ? strobeIntensity * B : 0f;
+        if (strobe != null) strobe.intensity = enableStrobe && strobeTimer > 0f ? strobeIntensity * B : 0f;
     }
 }
