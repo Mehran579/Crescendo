@@ -49,8 +49,6 @@ public class PlayerControllerMouse : MonoBehaviour
 
     private void Update()
     {
-        TempRightClickDash();
-
         if (!Click.action.WasPressedThisFrame()) return;
 
         Ray ray = cam.ScreenPointToRay(Mouse.current.position.ReadValue());
@@ -70,22 +68,6 @@ public class PlayerControllerMouse : MonoBehaviour
             target = point;
             hasTarget = true;
         }
-    }
-
-    // TEMP (testing): right-click dashes to the clicked tile at any time, HYPED UP or not.
-    // Remove this method and its call in Update when no longer needed.
-    void TempRightClickDash()
-    {
-        Mouse mouse = Mouse.current;
-        if (mouse == null || floor == null || !mouse.rightButton.wasPressedThisFrame) return;
-
-        Ray ray = cam.ScreenPointToRay(mouse.position.ReadValue());
-        Plane ground = new Plane(Vector3.up, transform.position);
-        if (!ground.Raycast(ray, out float dist)) return;
-
-        Vector2Int cell = floor.GetCell(ray.GetPoint(dist));
-        if (!floor.IsInside(cell)) return;
-        StartDash(floor.CellCenter(cell));
     }
 
     void StartDash(Vector3 center)
