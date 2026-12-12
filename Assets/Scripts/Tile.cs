@@ -18,6 +18,11 @@ public class Tile : MonoBehaviour
 
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
+    static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
+
+    [Header("Glow")]
+    [Tooltip("How much the tile glows in its own colour, so red/green/yellow stay readable under dark club lighting. 0 = off.")]
+    public float glow = 0.6f;
 
     Renderer rend;
     MaterialPropertyBlock block;
@@ -28,6 +33,7 @@ public class Tile : MonoBehaviour
     {
         rend = GetComponent<Renderer>();
         block = new MaterialPropertyBlock();
+        if (glow > 0f && rend != null) rend.material.EnableKeyword("_EMISSION");   // per-tile copy of the material
         currentColor = blueColor;
         ApplyColor(currentColor);
     }
@@ -85,6 +91,7 @@ public class Tile : MonoBehaviour
         rend.GetPropertyBlock(block);
         block.SetColor(BaseColorId, c);
         block.SetColor(ColorId, c);
+        block.SetColor(EmissionId, c * glow);
         rend.SetPropertyBlock(block);
     }
 }

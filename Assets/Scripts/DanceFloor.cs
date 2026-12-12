@@ -71,17 +71,13 @@ public class DanceFloor : MonoBehaviour
     bool running;
 
     [Header("Debug")]
-    [Tooltip("Show the current level on screen (and in the Console) each time it goes up.")]
+    [Tooltip("Log the current level and difficulty to the Console each time it goes up.")]
     public bool debugLevel = false;
-    [Tooltip("How long the on-screen level message stays up, in seconds.")]
-    public float debugShowTime = 2f;
 
     // Fires with the new level each time it goes up.
     public System.Action<int> OnLevelChanged;
 
     int lastLevel = 1;
-    float debugTimer;
-    GUIStyle debugStyle;
 
     void Update()
     {
@@ -94,30 +90,9 @@ public class DanceFloor : MonoBehaviour
             OnLevelChanged?.Invoke(level);
             if (debugLevel)
             {
-                debugTimer = debugShowTime;
                 Debug.Log($"[DanceFloor] Level {level}  |  danger tiles {DangerTileCount()}  |  warning {CurrentWarningTime:0.00}s  |  player speed x{PlayerSpeedFactor:0.00}");
             }
         }
-        if (debugTimer > 0f) debugTimer -= Time.deltaTime;
-    }
-
-    void OnGUI()
-    {
-        if (!debugLevel || debugTimer <= 0f) return;
-        if (debugStyle == null)
-            debugStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 40,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
-        float a = Mathf.Clamp01(debugTimer / 0.5f);   // fade out over the last half second
-        Rect r = new Rect(0, Screen.height * 0.18f, Screen.width, 60);
-        GUI.color = new Color(0, 0, 0, 0.7f * a);
-        GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), $"LEVEL {lastLevel}", debugStyle);
-        GUI.color = new Color(1f, 0.9f, 0.2f, a);
-        GUI.Label(r, $"LEVEL {lastLevel}", debugStyle);
-        GUI.color = Color.white;
     }
 
     public float CurrentWarningTime =>
